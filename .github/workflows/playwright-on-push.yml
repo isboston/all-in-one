@@ -8,7 +8,7 @@ on:
       - 'Containers/mastercontainer/start.sh'
   push:
     branches:
-      - main
+      - ci/9067-review-test
     paths:
       - 'php/**'
       - 'Containers/mastercontainer/*.Caddyfile'
