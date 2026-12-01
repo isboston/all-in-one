@@ -31,9 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Use writable PHP-FPM logs on the Actions runner
+      - name: Use matching FPM and Caddy configuration from the runner image
         run: |
-          sed -i '2i sed -i -e "s|/proc/self/fd/2|/tmp/aio-fpm-error.log|g" -e "s|/proc/self/fd/1|/tmp/aio-fpm-access.log|g" /usr/local/etc/php-fpm.d/docker.conf' Containers/mastercontainer/start.sh
+          sed -i '/Containers\/mastercontainer\/.*Caddyfile:/d; /Containers\/mastercontainer\/start.sh:\/start.sh/d' php/tests/compose.yaml
 
       - name: Run image pull regression test in mastercontainer
         run: |
