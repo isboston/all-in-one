@@ -10,6 +10,7 @@ on:
     branches:
       - ci/9067-review-test
     paths:
+      - '.github/workflows/playwright-on-push.yml'
       - 'php/**'
       - 'Containers/mastercontainer/*.Caddyfile'
       - 'Containers/mastercontainer/start.sh'
