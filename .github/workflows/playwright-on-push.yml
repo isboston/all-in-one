@@ -35,6 +35,11 @@ jobs:
         run: |
           sed -i '2i sed -i -e "s|/proc/self/fd/2|/tmp/aio-fpm-error.log|g" -e "s|/proc/self/fd/1|/tmp/aio-fpm-access.log|g" /usr/local/etc/php-fpm.d/docker.conf' Containers/mastercontainer/start.sh
 
+      - name: Run image pull regression test in mastercontainer
+        run: |
+          docker compose -f php/tests/compose.yaml --profile local-code up -d app-local-code
+          docker exec --user www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/tests/image-pulls.php
+
       - name: Run Playwright test for persisted defaults
         run: ./php/tests/run.sh ./php/tests/tests/persist-default-config.spec.js
 
