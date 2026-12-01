@@ -30,6 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Use writable PHP-FPM logs on the Actions runner
+        run: |
+          sed -i '2i sed -i -e "s|/proc/self/fd/2|/tmp/aio-fpm-error.log|g" -e "s|/proc/self/fd/1|/tmp/aio-fpm-access.log|g" /usr/local/etc/php-fpm.d/docker.conf' Containers/mastercontainer/start.sh
+
       - name: Run Playwright test for persisted defaults
         run: ./php/tests/run.sh ./php/tests/tests/persist-default-config.spec.js
 
@@ -40,6 +44,13 @@ jobs:
 
       - name: Test image pull failure handling
         run: docker exec --user www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/tests/image-pulls.php
+
+      - name: Check long image pull notification reaches the database
+        run: |
+          python3 -c 'print("ci-image-pull-" + "x" * 5000)' | docker exec -i --user www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php
+          docker exec -i nextcloud-aio-database sh -c 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL' | grep -qx t
+          SELECT EXISTS (SELECT FROM oc_notifications WHERE message_parameters LIKE '%ci-image-pull-%' OR message LIKE '%ci-image-pull-%');
+          SQL
 
       - name: Run Playwright tests for backup restore
         run: ./php/tests/run.sh ./php/tests/tests/restore-instance.spec.js
