@@ -14,7 +14,7 @@ on:
       - 'php/**'
   push:
     branches:
-      - main
+      - ci/9067-psalm
     paths:
       - 'php/**'
 
