@@ -82,9 +82,10 @@ image_pull_failed=0
 if [ "$AUTOMATIC_UPDATES" = 1 ]; then
     echo "Updating container images..."
     # Keep the Docker errors until Nextcloud is running again.
-    pull_report=$(su-exec www-data mktemp)
-    trap 'rm -f "$pull_report"' EXIT
-    if ! su-exec www-data php /var/www/docker-aio/php/src/Cron/PullContainerImages.php "$pull_report"; then
+    IMAGE_PULL_REPORT=$(su-exec www-data mktemp)
+    export IMAGE_PULL_REPORT
+    trap 'rm -f "$IMAGE_PULL_REPORT"' EXIT
+    if ! su-exec www-data php /var/www/docker-aio/php/src/Cron/PullContainerImages.php; then
         image_pull_failed=1
     fi
 fi
@@ -149,7 +150,7 @@ if { [ "$AUTOMATIC_UPDATES" = 1 ] || [ "$START_CONTAINERS" = 1 ]; } &&
         su-exec www-data php /var/www/docker-aio/php/src/Cron/BackupNotification.php
     fi
     if [ "$image_pull_failed" = 1 ]; then
-        su-exec www-data php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php "$pull_report"
+        su-exec www-data php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php
     fi
 fi
 

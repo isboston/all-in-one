@@ -21,8 +21,9 @@ $failures = $dockerController->PullAllContainerImages();
 if ($failures !== []) {
     $message = implode(PHP_EOL, $failures);
     error_log("Container image pull failed!" . PHP_EOL . $message);
-    if (!empty($argv[1])) {
-        file_put_contents($argv[1], mb_substr($message, 0, 4000));
+    $report = getenv('IMAGE_PULL_REPORT');
+    if ($report !== false && $report !== '') {
+        file_put_contents($report, mb_substr($message, 0, 4000));
     }
     exit(1);
 }

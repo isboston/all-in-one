@@ -20,19 +20,20 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
 final class ImagePullTest extends TestCase {
+    private \DI\Container $services;
     private Container $redis;
     private DockerActionManager $docker;
 
     protected function setUp(): void {
-        $services = DependencyInjection::GetContainer();
-        $definitions = $services->get(ContainerDefinitionFetcher::class);
+        $this->services = DependencyInjection::GetContainer();
+        $definitions = $this->services->get(ContainerDefinitionFetcher::class);
         $this->redis = $definitions->GetContainerById('nextcloud-aio-redis');
         $this->docker = $this->getMockBuilder(DockerActionManager::class)
             ->setConstructorArgs([
-                $services->get(ConfigurationManager::class),
+                $this->services->get(ConfigurationManager::class),
                 $definitions,
-                $services->get(DockerHubManager::class),
-                $services->get(GitHubContainerRegistryManager::class),
+                $this->services->get(DockerHubManager::class),
+                $this->services->get(GitHubContainerRegistryManager::class),
             ])
             ->onlyMethods(['sendHttpRequest', 'GetCurrentChannel', 'GetDatabasecontainerExitCode', 'isRegistryReachable'])
             ->getMock();
@@ -67,7 +68,7 @@ final class ImagePullTest extends TestCase {
     }
 
     public function testSkippedPullsAreNotFailures(): void {
-        $database = DependencyInjection::GetContainer()->get(ContainerDefinitionFetcher::class)->GetContainerById('nextcloud-aio-database');
+        $database = $this->services->get(ContainerDefinitionFetcher::class)->GetContainerById('nextcloud-aio-database');
         $this->docker->method('GetDatabasecontainerExitCode')->willReturn(1);
         $this->docker->expects(self::never())->method('sendHttpRequest');
         self::assertNull($this->docker->PullImage($this->redis, false));
@@ -75,17 +76,16 @@ final class ImagePullTest extends TestCase {
     }
 
     public function testNightlyPullContinuesAfterFailures(): void {
-        $services = DependencyInjection::GetContainer();
-        $docker = $this->createMock(DockerActionManager::class);
+        $docker = $this->createStub(DockerActionManager::class);
         $docker->method('PullImage')->willReturnCallback(static fn (Container $container) => match ($container->identifier) {
             'nextcloud-aio-redis' => throw new RuntimeException('No local image'),
             'nextcloud-aio-apache' => 'Using cached image',
             default => null,
         });
-        $services->set(DockerActionManager::class, $docker);
+        $this->services->set(DockerActionManager::class, $docker);
         self::assertSame([
             'nextcloud-aio-redis' => 'No local image',
             'nextcloud-aio-apache' => 'Using cached image',
-        ], $services->get(DockerController::class)->PullAllContainerImages());
+        ], $this->services->get(DockerController::class)->PullAllContainerImages());
     }
 }

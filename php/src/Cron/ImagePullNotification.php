@@ -22,5 +22,9 @@ if ($docker->GetContainerStartingState($nextcloud) !== ContainerState::Running) 
     exit(1);
 }
 
-$message = !empty($argv[1]) ? file_get_contents($argv[1]) : false;
-$docker->sendNotification($nextcloud, 'Container image pull failed!', $message ?: 'See the mastercontainer log for details.');
+$report = getenv('IMAGE_PULL_REPORT');
+$message = $report !== false && $report !== '' ? file_get_contents($report) : false;
+if ($message === false || $message === '') {
+    $message = 'See the mastercontainer log for details.';
+}
+$docker->sendNotification($nextcloud, 'Container image pull failed!', $message);

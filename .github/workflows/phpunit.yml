@@ -57,7 +57,71 @@ jobs:
       - name: Verify notification in Nextcloud database
         run: |
           docker exec -u www-data nextcloud-aio-mastercontainer php -r 'file_put_contents("/tmp/report", mb_substr("ci-image-pull-" . str_repeat("x", 5000), 0, 4000));'
-          docker exec -u www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php /tmp/report
+          docker exec -e IMAGE_PULL_REPORT=/tmp/report -u www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php
           docker exec -i nextcloud-aio-database sh -c 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL' | grep -qx t
           SELECT EXISTS (SELECT FROM oc_notifications WHERE message_parameters LIKE '%ci-image-pull-%' OR message LIKE '%ci-image-pull-%');
           SQL
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: Exercise nightly shell and PHP scripts with simulated services
+        run: |
+          export root="$RUNNER_TEMP/harness"
+          mkdir -p "$root"/{data,session,php/vendor,php/src/Cron}
+          cp php/src/Cron/{PullContainerImages,ImagePullNotification}.php "$root/php/src/Cron/"
+          cp php/src/Container/ContainerState.php "$root/"
+          echo '{"wasStartButtonClicked":true}' > "$root/data/configuration.json"
+          sed "s|/mnt/docker-aio-config|$root|g;s|/var/www/docker-aio|$root|g" Containers/mastercontainer/daily-backup.sh > "$root/nightly.sh"
+          cat > "$root/php/vendor/autoload.php" <<'PHP'
+          <?php
+          namespace AIO;
+          require getenv('root').'/ContainerState.php';
+          class DependencyInjection {
+              public static function GetContainer() { return new self; }
+              public function get($id) { return $this; }
+              public function GetContainerById($id) { return $this; }
+              public function GetContainerStartingState($c) { return Container\ContainerState::Running; }
+              public function PullAllContainerImages() {
+                  return getenv('FAIL_PULL')==='1' ? ['redis:7 layer download failed '.str_repeat('é', 5000)] : [];
+              }
+              public function sendNotification($c,$subject,$message) {
+                  if (!str_starts_with($message, 'redis:7 layer download failed') || mb_strlen($message)!==4000) throw new \Exception('invalid report');
+                  echo "Notification sent: $subject\n";
+              }
+          }
+          PHP
+          function docker() { echo nextcloud-aio-nextcloud; }
+          function nc() { return 0; }
+          function su-exec() {
+            shift
+            if [ "$1" != php ]; then "$@"; return; fi
+            echo "Calling $2"
+            if [[ $2 == *PullContainerImages.php ]]; then
+              echo "$IMAGE_PULL_REPORT" > "$root/path"
+              php "$2" > "$root/stdout"
+            elif [[ $2 == *ImagePullNotification.php ]]; then
+              php "$2"
+            fi
+          }
+          export -f docker nc su-exec
+          export AUTOMATIC_UPDATES=1 DAILY_BACKUP=1 SEND_SUCCESS_NOTIFICATIONS=0
+          for fail in 1 0; do
+            FAIL_PULL=$fail bash "$root/nightly.sh" > "$root/log" 2>"$root/stderr"
+            cat "$root/log"
+            test ! -s "$root/stdout"
+            test ! -e "$(cat "$root/path")"
+            grep -q 'CreateBackup.php' "$root/log"
+            grep -q 'StartAndUpdateContainers.php' "$root/log"
+            grep -q 'Daily backup script has finished' "$root/log"
+            test "$(grep -c 'Notification sent: Container image pull failed!' "$root/log")" = "$fail"
+          done
+          DAILY_BACKUP=0 FAIL_PULL=1 bash "$root/nightly.sh" > "$root/log" 2>"$root/stderr"
+          grep -q 'Notification sent: Container image pull failed!' "$root/log"
+          AUTOMATIC_UPDATES=0 DAILY_BACKUP=1 START_CONTAINERS=1 bash "$root/nightly.sh" > "$root/log"
+          grep -q BackupNotification.php "$root/log"
+          ! grep -q 'ImagePullNotification.php' "$root/log"
