@@ -8,9 +8,7 @@ on:
       - 'php/**'
       - '.github/workflows/phpunit.yml'
   push:
-    branches: [main]
-    paths:
-      - 'php/**'
+    branches: [ci/9067-phpunit]
 
 permissions:
   contents: read
@@ -28,3 +26,38 @@ jobs:
           coverage: none
       - run: composer install --no-dev --no-interaction --working-dir=php
       - run: phpunit --bootstrap php/vendor/autoload.php php/tests
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          extensions: apcu
+          coverage: none
+      - run: shellcheck Containers/mastercontainer/daily-backup.sh && bash -n Containers/mastercontainer/daily-backup.sh
+      - run: |
+          cd php
+          composer install --no-interaction --no-progress
+          composer run lint
+          php -l tests/ImagePullTest.php
+          composer run psalm
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start AIO with local PHP
+        env:
+          SKIP_DOMAIN_VALIDATION: 'true'
+        run: |
+          sed -i '/Containers\/mastercontainer\/.*Caddyfile:/d; /Containers\/mastercontainer\/start.sh:\/start.sh/d' php/tests/compose.yaml
+          ./php/tests/run.sh ./php/tests/tests/initial-setup.spec.js > /tmp/setup.log 2>&1 || { grep -E 'Error:|failed|passed|timeout|error:|[✓✘]' /tmp/setup.log | tail -25; exit 1; }
+          grep -E 'passed|[✓✘]' /tmp/setup.log | tail -4
+      - name: Verify notification in Nextcloud database
+        run: |
+          docker exec -u www-data nextcloud-aio-mastercontainer php -r 'file_put_contents("/tmp/report", mb_substr("ci-image-pull-" . str_repeat("x", 5000), 0, 4000));'
+          docker exec -u www-data nextcloud-aio-mastercontainer php /var/www/docker-aio/php/src/Cron/ImagePullNotification.php /tmp/report
+          docker exec -i nextcloud-aio-database sh -c 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL' | grep -qx t
+          SELECT EXISTS (SELECT FROM oc_notifications WHERE message_parameters LIKE '%ci-image-pull-%' OR message LIKE '%ci-image-pull-%');
+          SQL
